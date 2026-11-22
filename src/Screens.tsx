@@ -61,7 +61,7 @@ export function Journal({
             <button className="journal-card" key={e.id} onClick={() => setEditing(e)}>
               <div className="entry-date">
                 <BookOpen size={20} />
-                <span>{e.data.date}</span>
+                <span>{e.data.date.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1")}</span>
               </div>
               <div>
                 <div className="eyebrow">{e.data.number ? `SESSÃO ${e.data.number}` : "REGISTRO DE CAMPANHA"}</div>
