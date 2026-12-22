@@ -12,6 +12,8 @@ import {
   decodePDFRawStream,
   degrees,
   rgb,
+  type PDFField,
+  type PDFFont,
 } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { readFileSync } from "node:fs";
@@ -139,6 +141,28 @@ export async function inspectPdf(bytes: Uint8Array) {
   return { fields, pageCount: pages.length, warnings };
 }
 
+// PDFs may omit the normal appearance (/AP /N) of widgets, usually on fields that
+// were never filled in, but form.flatten() throws when any of them is missing.
+function ensureAppearances(doc: PDFDocument, field: PDFField, font: PDFFont) {
+  const missing = () =>
+    field.acroField.getWidgets().filter((widget) => {
+      const ap = widget.dict.lookup(PDFName.of("AP"));
+      return !(ap instanceof PDFDict && ap.lookup(PDFName.of("N")));
+    });
+  if (!missing().length) return;
+  if (field instanceof PDFTextField) {
+    if (plainText(field)) field.updateAppearances(font);
+  } else if (field instanceof PDFDropdown || field instanceof PDFOptionList) {
+    if (field.getSelected().length) field.updateAppearances(font);
+  }
+  // Whatever is still missing has nothing to show: use a blank appearance.
+  for (const widget of missing()) {
+    const { width, height } = widget.getRectangle();
+    const blank = doc.context.formXObject([], { BBox: doc.context.obj([0, 0, width, height]) });
+    widget.dict.set(PDFName.of("AP"), doc.context.obj({ N: doc.context.register(blank) }));
+  }
+}
+
 export async function exportPdf(bytes: Uint8Array, fields: Field[], loadImage?: (assetId: string) => Uint8Array) {
   const doc = await PDFDocument.load(bytes);
   doc.registerFontkit(fontkit);
@@ -185,6 +209,7 @@ export async function exportPdf(bytes: Uint8Array, fields: Field[], loadImage?: 
       else if (f instanceof PDFCheckBox || f instanceof PDFRadioGroup) f.updateAppearances();
     }
   }
+  for (const f of form.getFields()) ensureAppearances(doc, f, font);
   form.flatten({ updateFieldAppearances: false });
   // Some source PDFs contain dangling widget references. Flattened exports must
   // have neither interactive widgets nor invalid annotation references.
